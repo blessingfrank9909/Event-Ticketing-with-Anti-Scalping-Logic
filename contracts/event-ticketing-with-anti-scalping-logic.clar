@@ -12,6 +12,9 @@
 (define-constant err-insufficient-payment (err u108))
 (define-constant err-ticket-not-found (err u109))
 (define-constant err-event-not-active (err u110))
+(define-constant err-event-cancelled (err u116))
+(define-constant err-refund-already-claimed (err u117))
+(define-constant err-event-not-cancelled (err u118))
 
 (define-data-var next-event-id uint u1)
 (define-data-var next-ticket-id uint u1)
@@ -29,7 +32,9 @@
     tickets-sold: uint,
     max-resale-price: uint,
     transfer-cooldown: uint,
-    is-active: bool
+    is-active: bool,
+    is-cancelled: bool,
+    cancellation-time: (optional uint)
   }
 )
 
@@ -43,6 +48,15 @@
     last-transfer-time: uint,
     purchase-price: uint,
     is-used: bool
+  }
+)
+
+(define-map refund-claims
+  {event-id: uint, ticket-id: uint}
+  {
+    claimer: principal,
+    refund-amount: uint,
+    claimed-at: uint
   }
 )
 
@@ -91,7 +105,9 @@
         tickets-sold: u0,
         max-resale-price: max-resale-price,
         transfer-cooldown: transfer-cooldown,
-        is-active: true
+        is-active: true,
+        is-cancelled: false,
+        cancellation-time: none
       }
     )
     
@@ -108,6 +124,7 @@
       (current-tickets (default-to (list) (map-get? event-tickets {event-id: event-id, owner: tx-sender})))
     )
     (asserts! (get is-active event) err-event-not-active)
+    (asserts! (not (get is-cancelled event)) err-event-cancelled)
     (asserts! (< (get tickets-sold event) (get max-tickets event)) err-event-sold-out)
     (asserts! (> (get event-time event) stacks-block-height) err-event-ended)
     
@@ -178,6 +195,7 @@
       (new-owner-tickets (default-to (list) (map-get? event-tickets {event-id: (get event-id ticket), owner: tx-sender})))
     )
     (asserts! (not (get is-used ticket)) err-ticket-already-used)
+    (asserts! (not (get is-cancelled event)) err-event-cancelled)
     (asserts! (> (get event-time event) stacks-block-height) err-event-ended)
     
     (try! (stx-transfer? price tx-sender seller))
@@ -214,6 +232,7 @@
     )
     (asserts! (is-eq (get owner ticket) tx-sender) err-not-token-owner)
     (asserts! (not (get is-used ticket)) err-ticket-already-used)
+    (asserts! (not (get is-cancelled event)) err-event-cancelled)
     (asserts! (<= stacks-block-height (get event-time event)) err-event-ended)
     
     (map-set tickets
@@ -232,6 +251,59 @@
     (asserts! (is-eq (get seller listing) tx-sender) err-not-token-owner)
     (map-delete resale-listings ticket-id)
     (ok true)
+  )
+)
+
+(define-public (cancel-event (event-id uint))
+  (let
+    (
+      (event (unwrap! (map-get? events event-id) err-event-not-found))
+    )
+    (asserts! (is-eq (get creator event) tx-sender) err-not-token-owner)
+    (asserts! (not (get is-cancelled event)) err-event-cancelled)
+    (asserts! (> (get event-time event) stacks-block-height) err-event-ended)
+    
+    (map-set events
+      event-id
+      (merge event {
+        is-cancelled: true,
+        cancellation-time: (some stacks-block-height)
+      })
+    )
+    (ok true)
+  )
+)
+
+(define-public (claim-refund (event-id uint) (ticket-id uint))
+  (let
+    (
+      (event (unwrap! (map-get? events event-id) err-event-not-found))
+      (ticket (unwrap! (map-get? tickets ticket-id) err-ticket-not-found))
+      (refund-key {event-id: event-id, ticket-id: ticket-id})
+      (existing-claim (map-get? refund-claims refund-key))
+    )
+    (asserts! (get is-cancelled event) err-event-not-cancelled)
+    (asserts! (is-eq (get event-id ticket) event-id) err-ticket-not-found)
+    (asserts! (is-eq (get owner ticket) tx-sender) err-not-token-owner)
+    (asserts! (is-none existing-claim) err-refund-already-claimed)
+    (asserts! (not (get is-used ticket)) err-ticket-already-used)
+    
+    (let
+      (
+        (refund-amount (get purchase-price ticket))
+      )
+      (try! (stx-transfer? refund-amount (get creator event) tx-sender))
+      
+      (map-set refund-claims
+        refund-key
+        {
+          claimer: tx-sender,
+          refund-amount: refund-amount,
+          claimed-at: stacks-block-height
+        }
+      )
+      (ok refund-amount)
+    )
   )
 )
 
@@ -284,6 +356,7 @@
         event
           (and
             (not (get is-used ticket))
+            (not (get is-cancelled event))
             (>= stacks-block-height (+ (get last-transfer-time ticket) (get transfer-cooldown event)))
             (> (get event-time event) stacks-block-height)
           )
@@ -310,5 +383,34 @@
         none
       )
     none
+  )
+)
+
+(define-read-only (get-refund-claim (event-id uint) (ticket-id uint))
+  (map-get? refund-claims {event-id: event-id, ticket-id: ticket-id})
+)
+
+(define-read-only (is-event-cancelled (event-id uint))
+  (match (map-get? events event-id)
+    event (get is-cancelled event)
+    false
+  )
+)
+
+(define-read-only (can-claim-refund (event-id uint) (ticket-id uint) (claimer principal))
+  (match (map-get? events event-id)
+    event
+      (match (map-get? tickets ticket-id)
+        ticket
+          (and
+            (get is-cancelled event)
+            (is-eq (get event-id ticket) event-id)
+            (is-eq (get owner ticket) claimer)
+            (not (get is-used ticket))
+            (is-none (map-get? refund-claims {event-id: event-id, ticket-id: ticket-id}))
+          )
+        false
+      )
+    false
   )
 )

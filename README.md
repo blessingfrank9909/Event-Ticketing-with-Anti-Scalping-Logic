@@ -13,6 +13,7 @@ A decentralized event ticketing system built on Stacks blockchain that prevents 
 - **💰 Secure Payments**: Direct STX transfers to event creators
 - **🔄 Resale Market**: Controlled secondary market for tickets
 - **✅ Ticket Validation**: Use tickets at events with on-chain verification
+- **🚫 Event Cancellation**: Organizers can cancel events with automatic refund system
 
 ## 🏗️ Contract Architecture
 
@@ -48,7 +49,12 @@ A decentralized event ticketing system built on Stacks blockchain that prevents 
 )
 ```
 
-#### Deactivate Event
+#### Cancel Event (with Refunds)
+```clarity
+(contract-call? .event-ticketing-with-anti-scalping-logic cancel-event u1)
+```
+
+#### Deactivate Event (Admin)
 ```clarity
 (contract-call? .event-ticketing-with-anti-scalping-logic deactivate-event u1)
 ```
@@ -83,6 +89,14 @@ A decentralized event ticketing system built on Stacks blockchain that prevents 
 (contract-call? .event-ticketing-with-anti-scalping-logic cancel-resale-listing u1)
 ```
 
+#### Claim Refund (for Cancelled Events)
+```clarity
+(contract-call? .event-ticketing-with-anti-scalping-logic claim-refund 
+  u1  ;; event ID
+  u1  ;; ticket ID
+)
+```
+
 ### Query Functions
 
 #### Get Event Details
@@ -108,6 +122,21 @@ A decentralized event ticketing system built on Stacks blockchain that prevents 
 #### Get Cooldown Remaining
 ```clarity
 (contract-call? .event-ticketing-with-anti-scalping-logic get-ticket-transfer-cooldown-remaining u1)
+```
+
+#### Check if Event is Cancelled
+```clarity
+(contract-call? .event-ticketing-with-anti-scalping-logic is-event-cancelled u1)
+```
+
+#### Check Refund Eligibility
+```clarity
+(contract-call? .event-ticketing-with-anti-scalping-logic can-claim-refund u1 u1 'SP123...)
+```
+
+#### Get Refund Claim Details
+```clarity
+(contract-call? .event-ticketing-with-anti-scalping-logic get-refund-claim u1 u1)
 ```
 
 ## 🔧 Development Setup
@@ -162,6 +191,7 @@ clarinet deploy --testnet
 - **Price verification**: Automatic validation of resale price limits
 - **Time-based controls**: Event timing and cooldown enforcement
 - **Usage prevention**: Used tickets cannot be transferred
+- **Cancellation protection**: Automatic refund system for cancelled events
 
 ## 📊 Data Structures
 
@@ -178,7 +208,9 @@ clarinet deploy --testnet
   tickets-sold: uint,
   max-resale-price: uint,
   transfer-cooldown: uint,
-  is-active: bool
+  is-active: bool,
+  is-cancelled: bool,
+  cancellation-time: (optional uint)
 }
 ```
 
