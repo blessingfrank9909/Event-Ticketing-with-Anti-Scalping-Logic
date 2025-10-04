@@ -15,9 +15,12 @@
 (define-constant err-event-cancelled (err u116))
 (define-constant err-refund-already-claimed (err u117))
 (define-constant err-event-not-cancelled (err u118))
+(define-constant err-invalid-quantity (err u119))
+(define-constant err-exceeds-max-batch (err u120))
 
 (define-data-var next-event-id uint u1)
 (define-data-var next-ticket-id uint u1)
+(define-data-var max-batch-size uint u10)
 
 (define-map events
   uint
@@ -307,6 +310,217 @@
   )
 )
 
+(define-public (purchase-tickets-batch (event-id uint) (quantity uint))
+  (let
+    (
+      (event (unwrap! (map-get? events event-id) err-event-not-found))
+      (total-cost (* (get ticket-price event) quantity))
+      (starting-ticket-id (var-get next-ticket-id))
+      (current-tickets (default-to (list) (map-get? event-tickets {event-id: event-id, owner: tx-sender})))
+      (ticket-price (get ticket-price event))
+    )
+    (asserts! (> quantity u0) err-invalid-quantity)
+    (asserts! (<= quantity (var-get max-batch-size)) err-exceeds-max-batch)
+    (asserts! (get is-active event) err-event-not-active)
+    (asserts! (not (get is-cancelled event)) err-event-cancelled)
+    (asserts! (<= (+ (get tickets-sold event) quantity) (get max-tickets event)) err-event-sold-out)
+    (asserts! (> (get event-time event) stacks-block-height) err-event-ended)
+    
+    (try! (stx-transfer? total-cost tx-sender (get creator event)))
+    
+    (let
+      (
+        (ticket-ids (unwrap! (mint-batch-tickets event-id ticket-price quantity starting-ticket-id) (err u121)))
+      )
+      (map-set event-tickets
+        {event-id: event-id, owner: tx-sender}
+        (unwrap! (as-max-len? (concat current-tickets ticket-ids) u50) (err u115))
+      )
+      
+      (map-set events
+        event-id
+        (merge event {tickets-sold: (+ (get tickets-sold event) quantity)})
+      )
+      
+      (var-set next-ticket-id (+ starting-ticket-id quantity))
+      (ok ticket-ids)
+    )
+  )
+)
+
+(define-private (mint-batch-tickets (event-id uint) (ticket-price uint) (quantity uint) (starting-id uint))
+  (if (is-eq quantity u1)
+    (mint-single-ticket event-id ticket-price starting-id)
+    (if (is-eq quantity u2)
+      (mint-two-tickets event-id ticket-price starting-id)
+      (if (is-eq quantity u3)
+        (mint-three-tickets event-id ticket-price starting-id)
+        (if (is-eq quantity u4)
+          (mint-four-tickets event-id ticket-price starting-id)
+          (if (is-eq quantity u5)
+            (mint-five-tickets event-id ticket-price starting-id)
+            (if (is-eq quantity u6)
+              (mint-six-tickets event-id ticket-price starting-id)
+              (if (is-eq quantity u7)
+                (mint-seven-tickets event-id ticket-price starting-id)
+                (if (is-eq quantity u8)
+                  (mint-eight-tickets event-id ticket-price starting-id)
+                  (if (is-eq quantity u9)
+                    (mint-nine-tickets event-id ticket-price starting-id)
+                    (mint-ten-tickets event-id ticket-price starting-id)
+                  )
+                )
+              )
+            )
+          )
+        )
+      )
+    )
+  )
+)
+
+(define-private (mint-ticket-helper (event-id uint) (ticket-price uint) (ticket-id uint))
+  (begin
+    (unwrap! (nft-mint? event-ticket ticket-id tx-sender) (err u123))
+    (map-set tickets
+      ticket-id
+      {
+        event-id: event-id,
+        owner: tx-sender,
+        original-owner: tx-sender,
+        purchase-time: stacks-block-height,
+        last-transfer-time: stacks-block-height,
+        purchase-price: ticket-price,
+        is-used: false
+      }
+    )
+    (ok ticket-id)
+  )
+)
+
+(define-private (mint-single-ticket (event-id uint) (ticket-price uint) (start-id uint))
+  (let ((t1 (try! (mint-ticket-helper event-id ticket-price start-id))))
+    (ok (list t1))
+  )
+)
+
+(define-private (mint-two-tickets (event-id uint) (ticket-price uint) (start-id uint))
+  (let (
+    (t1 (try! (mint-ticket-helper event-id ticket-price start-id)))
+    (t2 (try! (mint-ticket-helper event-id ticket-price (+ start-id u1))))
+  )
+    (ok (list t1 t2))
+  )
+)
+
+(define-private (mint-three-tickets (event-id uint) (ticket-price uint) (start-id uint))
+  (let (
+    (t1 (try! (mint-ticket-helper event-id ticket-price start-id)))
+    (t2 (try! (mint-ticket-helper event-id ticket-price (+ start-id u1))))
+    (t3 (try! (mint-ticket-helper event-id ticket-price (+ start-id u2))))
+  )
+    (ok (list t1 t2 t3))
+  )
+)
+
+(define-private (mint-four-tickets (event-id uint) (ticket-price uint) (start-id uint))
+  (let (
+    (t1 (try! (mint-ticket-helper event-id ticket-price start-id)))
+    (t2 (try! (mint-ticket-helper event-id ticket-price (+ start-id u1))))
+    (t3 (try! (mint-ticket-helper event-id ticket-price (+ start-id u2))))
+    (t4 (try! (mint-ticket-helper event-id ticket-price (+ start-id u3))))
+  )
+    (ok (list t1 t2 t3 t4))
+  )
+)
+
+(define-private (mint-five-tickets (event-id uint) (ticket-price uint) (start-id uint))
+  (let (
+    (t1 (try! (mint-ticket-helper event-id ticket-price start-id)))
+    (t2 (try! (mint-ticket-helper event-id ticket-price (+ start-id u1))))
+    (t3 (try! (mint-ticket-helper event-id ticket-price (+ start-id u2))))
+    (t4 (try! (mint-ticket-helper event-id ticket-price (+ start-id u3))))
+    (t5 (try! (mint-ticket-helper event-id ticket-price (+ start-id u4))))
+  )
+    (ok (list t1 t2 t3 t4 t5))
+  )
+)
+
+(define-private (mint-six-tickets (event-id uint) (ticket-price uint) (start-id uint))
+  (let (
+    (t1 (try! (mint-ticket-helper event-id ticket-price start-id)))
+    (t2 (try! (mint-ticket-helper event-id ticket-price (+ start-id u1))))
+    (t3 (try! (mint-ticket-helper event-id ticket-price (+ start-id u2))))
+    (t4 (try! (mint-ticket-helper event-id ticket-price (+ start-id u3))))
+    (t5 (try! (mint-ticket-helper event-id ticket-price (+ start-id u4))))
+    (t6 (try! (mint-ticket-helper event-id ticket-price (+ start-id u5))))
+  )
+    (ok (list t1 t2 t3 t4 t5 t6))
+  )
+)
+
+(define-private (mint-seven-tickets (event-id uint) (ticket-price uint) (start-id uint))
+  (let (
+    (t1 (try! (mint-ticket-helper event-id ticket-price start-id)))
+    (t2 (try! (mint-ticket-helper event-id ticket-price (+ start-id u1))))
+    (t3 (try! (mint-ticket-helper event-id ticket-price (+ start-id u2))))
+    (t4 (try! (mint-ticket-helper event-id ticket-price (+ start-id u3))))
+    (t5 (try! (mint-ticket-helper event-id ticket-price (+ start-id u4))))
+    (t6 (try! (mint-ticket-helper event-id ticket-price (+ start-id u5))))
+    (t7 (try! (mint-ticket-helper event-id ticket-price (+ start-id u6))))
+  )
+    (ok (list t1 t2 t3 t4 t5 t6 t7))
+  )
+)
+
+(define-private (mint-eight-tickets (event-id uint) (ticket-price uint) (start-id uint))
+  (let (
+    (t1 (try! (mint-ticket-helper event-id ticket-price start-id)))
+    (t2 (try! (mint-ticket-helper event-id ticket-price (+ start-id u1))))
+    (t3 (try! (mint-ticket-helper event-id ticket-price (+ start-id u2))))
+    (t4 (try! (mint-ticket-helper event-id ticket-price (+ start-id u3))))
+    (t5 (try! (mint-ticket-helper event-id ticket-price (+ start-id u4))))
+    (t6 (try! (mint-ticket-helper event-id ticket-price (+ start-id u5))))
+    (t7 (try! (mint-ticket-helper event-id ticket-price (+ start-id u6))))
+    (t8 (try! (mint-ticket-helper event-id ticket-price (+ start-id u7))))
+  )
+    (ok (list t1 t2 t3 t4 t5 t6 t7 t8))
+  )
+)
+
+(define-private (mint-nine-tickets (event-id uint) (ticket-price uint) (start-id uint))
+  (let (
+    (t1 (try! (mint-ticket-helper event-id ticket-price start-id)))
+    (t2 (try! (mint-ticket-helper event-id ticket-price (+ start-id u1))))
+    (t3 (try! (mint-ticket-helper event-id ticket-price (+ start-id u2))))
+    (t4 (try! (mint-ticket-helper event-id ticket-price (+ start-id u3))))
+    (t5 (try! (mint-ticket-helper event-id ticket-price (+ start-id u4))))
+    (t6 (try! (mint-ticket-helper event-id ticket-price (+ start-id u5))))
+    (t7 (try! (mint-ticket-helper event-id ticket-price (+ start-id u6))))
+    (t8 (try! (mint-ticket-helper event-id ticket-price (+ start-id u7))))
+    (t9 (try! (mint-ticket-helper event-id ticket-price (+ start-id u8))))
+  )
+    (ok (list t1 t2 t3 t4 t5 t6 t7 t8 t9))
+  )
+)
+
+(define-private (mint-ten-tickets (event-id uint) (ticket-price uint) (start-id uint))
+  (let (
+    (t1 (try! (mint-ticket-helper event-id ticket-price start-id)))
+    (t2 (try! (mint-ticket-helper event-id ticket-price (+ start-id u1))))
+    (t3 (try! (mint-ticket-helper event-id ticket-price (+ start-id u2))))
+    (t4 (try! (mint-ticket-helper event-id ticket-price (+ start-id u3))))
+    (t5 (try! (mint-ticket-helper event-id ticket-price (+ start-id u4))))
+    (t6 (try! (mint-ticket-helper event-id ticket-price (+ start-id u5))))
+    (t7 (try! (mint-ticket-helper event-id ticket-price (+ start-id u6))))
+    (t8 (try! (mint-ticket-helper event-id ticket-price (+ start-id u7))))
+    (t9 (try! (mint-ticket-helper event-id ticket-price (+ start-id u8))))
+    (t10 (try! (mint-ticket-helper event-id ticket-price (+ start-id u9))))
+  )
+    (ok (list t1 t2 t3 t4 t5 t6 t7 t8 t9 t10))
+  )
+)
+
 (define-public (deactivate-event (event-id uint))
   (let
     (
@@ -410,6 +624,32 @@
             (is-none (map-get? refund-claims {event-id: event-id, ticket-id: ticket-id}))
           )
         false
+      )
+    false
+  )
+)
+
+(define-read-only (get-max-batch-size)
+  (var-get max-batch-size)
+)
+
+(define-read-only (calculate-batch-cost (event-id uint) (quantity uint))
+  (match (map-get? events event-id)
+    event (some (* (get ticket-price event) quantity))
+    none
+  )
+)
+
+(define-read-only (can-purchase-batch (event-id uint) (quantity uint))
+  (match (map-get? events event-id)
+    event
+      (and
+        (> quantity u0)
+        (<= quantity (var-get max-batch-size))
+        (get is-active event)
+        (not (get is-cancelled event))
+        (<= (+ (get tickets-sold event) quantity) (get max-tickets event))
+        (> (get event-time event) stacks-block-height)
       )
     false
   )

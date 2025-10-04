@@ -14,6 +14,7 @@ A decentralized event ticketing system built on Stacks blockchain that prevents 
 - **🔄 Resale Market**: Controlled secondary market for tickets
 - **✅ Ticket Validation**: Use tickets at events with on-chain verification
 - **🚫 Event Cancellation**: Organizers can cancel events with automatic refund system
+- **🎯 Batch Purchasing**: Buy multiple tickets in a single transaction (up to 10)
 
 ## 🏗️ Contract Architecture
 
@@ -64,6 +65,14 @@ A decentralized event ticketing system built on Stacks blockchain that prevents 
 #### Purchase Primary Ticket
 ```clarity
 (contract-call? .event-ticketing-with-anti-scalping-logic purchase-ticket u1)
+```
+
+#### Purchase Multiple Tickets (Batch)
+```clarity
+(contract-call? .event-ticketing-with-anti-scalping-logic purchase-tickets-batch 
+  u1  ;; event ID
+  u5  ;; quantity (1-10 tickets)
+)
 ```
 
 #### List Ticket for Resale
@@ -139,6 +148,21 @@ A decentralized event ticketing system built on Stacks blockchain that prevents 
 (contract-call? .event-ticketing-with-anti-scalping-logic get-refund-claim u1 u1)
 ```
 
+#### Get Maximum Batch Size
+```clarity
+(contract-call? .event-ticketing-with-anti-scalping-logic get-max-batch-size)
+```
+
+#### Calculate Batch Purchase Cost
+```clarity
+(contract-call? .event-ticketing-with-anti-scalping-logic calculate-batch-cost u1 u5)
+```
+
+#### Check Batch Purchase Eligibility
+```clarity
+(contract-call? .event-ticketing-with-anti-scalping-logic can-purchase-batch u1 u5)
+```
+
 ## 🔧 Development Setup
 
 ### Prerequisites
@@ -192,6 +216,7 @@ clarinet deploy --testnet
 - **Time-based controls**: Event timing and cooldown enforcement
 - **Usage prevention**: Used tickets cannot be transferred
 - **Cancellation protection**: Automatic refund system for cancelled events
+- **Batch limits**: Configurable maximum batch size prevents abuse
 
 ## 📊 Data Structures
 
