@@ -1,4 +1,57 @@
 (define-non-fungible-token event-ticket uint)
+(define-data-var next-id uint u0)
+(define-data-var max-per-user uint u2)
+(define-data-var cooldown-blocks uint u5)
+(define-map purchase-count { owner: principal } { count: uint })
+(define-map last-transfer-height { token-id: uint } { height: uint })
+
+(define-public (mint-ticket)
+  (let
+    (
+      (existing (map-get? purchase-count { owner: tx-sender }))
+      (count (match existing v (get count v) u0))
+      (limit (var-get max-per-user))
+      (next (+ (var-get next-id) u1))
+    )
+    (if (<= (+ count u1) limit)
+      (let ((result (nft-mint? event-ticket next tx-sender)))
+        (begin
+          (var-set next-id next)
+          (map-set purchase-count { owner: tx-sender } { count: (+ count u1) })
+          (map-set last-transfer-height { token-id: next } { height: stacks-block-height })
+          result
+        )
+      )
+      (err u100)
+    )
+  )
+)
+
+(define-public (transfer-ticket (token-id uint) (recipient principal))
+  (let
+    (
+      (info (map-get? last-transfer-height { token-id: token-id }))
+    )
+    (match info v
+      (let
+        (
+          (height (get height v))
+          (cool (var-get cooldown-blocks))
+        )
+        (if (>= (- stacks-block-height height) cool)
+          (let ((res (nft-transfer? event-ticket token-id tx-sender recipient)))
+            (begin
+              (map-set last-transfer-height { token-id: token-id } { height: stacks-block-height })
+              res
+            )
+          )
+          (err u102)
+        )
+      )
+      (err u103)
+    )
+  )
+)
 
 (define-constant contract-owner tx-sender)
 (define-constant err-owner-only (err u100))
