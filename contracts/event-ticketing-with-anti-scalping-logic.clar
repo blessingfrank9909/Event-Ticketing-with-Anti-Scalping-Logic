@@ -707,3 +707,66 @@
     false
   )
 )
+
+(define-map reservations
+  {event-id: uint, reserver: principal}
+  {
+    quantity: uint,
+    expires-at: uint,
+    reserved-at: uint
+  }
+)
+
+(define-read-only (get-reservation (event-id uint) (reserver principal))
+  (map-get? reservations {event-id: event-id, reserver: reserver})
+)
+
+(define-public (reserve-tickets (event-id uint) (reserver principal) (quantity uint) (expires-at uint))
+  (let
+    (
+      (event (unwrap! (map-get? events event-id) (err u130)))
+      (remaining (- (get max-tickets event) (get tickets-sold event)))
+    )
+    (asserts! (is-eq (get creator event) tx-sender) (err u131))
+    (asserts! (get is-active event) (err u132))
+    (asserts! (not (get is-cancelled event)) (err u133))
+    (asserts! (> (get event-time event) stacks-block-height) (err u134))
+    (asserts! (> quantity u0) (err u135))
+    (asserts! (<= quantity remaining) (err u136))
+    (asserts! (> expires-at stacks-block-height) (err u137))
+    (map-set reservations {event-id: event-id, reserver: reserver} {quantity: quantity, expires-at: expires-at, reserved-at: stacks-block-height})
+    (ok true)
+  )
+)
+
+(define-public (purchase-reservation (event-id uint))
+  (let
+    (
+      (event (unwrap! (map-get? events event-id) (err u130)))
+      (reservation-key {event-id: event-id, reserver: tx-sender})
+      (reservation (unwrap! (map-get? reservations reservation-key) (err u138)))
+      (quantity (get quantity reservation))
+      (remaining (- (get max-tickets event) (get tickets-sold event)))
+      (ticket-price (get ticket-price event))
+      (starting-ticket-id (var-get next-ticket-id))
+      (current-tickets (default-to (list) (map-get? event-tickets {event-id: event-id, owner: tx-sender})))
+      (total-cost (* ticket-price quantity))
+    )
+    (asserts! (get is-active event) (err u132))
+    (asserts! (not (get is-cancelled event)) (err u133))
+    (asserts! (> (get event-time event) stacks-block-height) (err u134))
+    (asserts! (<= quantity remaining) (err u136))
+    (asserts! (> (get expires-at reservation) stacks-block-height) (err u139))
+    (try! (stx-transfer? total-cost tx-sender (get creator event)))
+    (let
+      (
+        (ticket-ids (unwrap! (mint-batch-tickets event-id ticket-price quantity starting-ticket-id) (err u121)))
+      )
+      (map-set event-tickets {event-id: event-id, owner: tx-sender} (unwrap! (as-max-len? (concat current-tickets ticket-ids) u50) (err u115)))
+      (map-set events event-id (merge event {tickets-sold: (+ (get tickets-sold event) quantity)}))
+      (var-set next-ticket-id (+ starting-ticket-id quantity))
+      (map-delete reservations reservation-key)
+      (ok ticket-ids)
+    )
+  )
+)
