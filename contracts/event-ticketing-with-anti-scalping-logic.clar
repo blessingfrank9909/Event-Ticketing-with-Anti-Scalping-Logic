@@ -770,3 +770,46 @@
     )
   )
 )
+
+(define-public (airdrop-ticket (event-id uint) (recipient principal))
+  (let
+    (
+      (event (unwrap! (map-get? events event-id) err-event-not-found))
+      (ticket-id (var-get next-ticket-id))
+      (current-tickets (default-to (list) (map-get? event-tickets {event-id: event-id, owner: recipient})))
+    )
+    (asserts! (is-eq (get creator event) tx-sender) err-not-token-owner)
+    (asserts! (get is-active event) err-event-not-active)
+    (asserts! (not (get is-cancelled event)) err-event-cancelled)
+    (asserts! (< (get tickets-sold event) (get max-tickets event)) err-event-sold-out)
+    (asserts! (> (get event-time event) stacks-block-height) err-event-ended)
+    
+    (try! (nft-mint? event-ticket ticket-id recipient))
+    
+    (map-set tickets
+      ticket-id
+      {
+        event-id: event-id,
+        owner: recipient,
+        original-owner: recipient,
+        purchase-time: stacks-block-height,
+        last-transfer-time: stacks-block-height,
+        purchase-price: u0,
+        is-used: false
+      }
+    )
+    
+    (map-set event-tickets
+      {event-id: event-id, owner: recipient}
+      (unwrap! (as-max-len? (append current-tickets ticket-id) u50) (err u115))
+    )
+    
+    (map-set events
+      event-id
+      (merge event {tickets-sold: (+ (get tickets-sold event) u1)})
+    )
+    
+    (var-set next-ticket-id (+ ticket-id u1))
+    (ok ticket-id)
+  )
+)
